@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>적식관리국 네임카드 메이커</title>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Share+Tech+Mono&family=Noto+Serif+TC&family=Noto+Sans+KR:wght@400;900&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0c0e;color:#ddd;font:12px 'Noto Sans KR',sans-serif;display:grid;grid-template-columns:260px 1fr 270px;height:100vh}
+aside{overflow:auto;padding:10px;background:#15171a}
+main{overflow:auto;padding:12px;min-width:0;min-height:0}
+canvas{display:block;margin:auto;touch-action:none}
+h2{font-size:12px;border-left:3px solid var(--a,#e11d2a);padding-left:6px;margin:14px 0 6px}
+button,select,input,textarea{background:#23262b;color:#eee;border:1px solid #444;font:inherit;padding:5px;border-radius:0}
+button{cursor:pointer}button:hover{border-color:var(--a,#e11d2a)}
+.r{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0;align-items:center}
+.r>*{flex:1;min-width:0}
+label{display:block;margin:4px 0}
+textarea,label>select,label>input[type=range]{width:100%}
+#ed{position:fixed;display:none;z-index:9;font-size:14px}
+@media(max-width:900px){body{display:flex;flex-direction:column;height:auto}main{order:-1;height:65vh}}
+</style>
+</head>
+<body>
+<aside>
+<h2>레이아웃과 색상</h2>
+<div class="r"><button data-lay="v">세로 ID 카드</button><button data-lay="h">가로 HUD 패널</button></div>
+<div class="r"><button data-ac="#E11D2A">레드</button><button data-ac="#1D4ED8">코발트</button><button data-ac="#F5A400">앰버</button><button data-ac="#00A88F">틸</button></div>
+<div class="r"><input type="color" id="accent"><input id="hex" maxlength="7" aria-label="HEX"></div>
+<label>프레임 테마<select id="theme"><option value="hybrid">옵시디언 + 화이트</option><option value="dark">올 다크</option><option value="metal">메탈 그레이</option></select></label>
+<label>글로우<input type="range" id="glow" max="100"></label>
+<label>스캔라인<input type="range" id="scan" max="100"></label>
+<label>노이즈<input type="range" id="noise" max="100"></label>
+<label><input type="checkbox" id="stamp"> 기밀 도장 표시</label>
+<label><input type="checkbox" id="snap"> 그리드 스냅</label>
+<h2>작업</h2>
+<div class="r"><button id="undo">실행 취소</button><button id="redo">다시 실행</button></div>
+<div class="r"><button id="sample">RED HUNGER 샘플</button><button id="reset">초기화</button></div>
+<h2>내보내기</h2>
+<label><input type="checkbox" id="alpha"> 투명 배경</label>
+<div class="r"><button data-png="1">PNG 1x</button><button data-png="2">PNG 2x</button></div>
+<div class="r"><button id="save">JSON 저장</button><button id="open">JSON 불러오기</button></div>
+<input type="file" id="json" accept=".json" hidden>
+</aside>
+<main>
+<div class="r" style="max-width:280px;margin:0 auto 8px"><button id="zo">축소</button><button id="fit">화면 맞춤</button><button id="zi">확대</button></div>
+<canvas id="cv"></canvas>
+</main>
+<aside>
+<h2>이미지</h2>
+<label>추가할 위치<select id="role"><option value="slot">초상 / 메인 슬롯</option><option value="thumb">썸네일 슬롯</option><option value="bg">배경 장식</option><option value="top">전면 장식</option></select></label>
+<div class="r"><button id="add">이미지 업로드</button></div>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<label>레이어<select id="layers" size="4"></select></label>
+<div id="lp">
+<div class="r">X<input type="number" data-n="x">Y<input type="number" data-n="y"></div>
+<div class="r">W<input type="number" data-n="w">H<input type="number" data-n="h"></div>
+<div class="r">회전°<input type="number" data-n="rot" min="-180" max="180"></div>
+<div class="r"><button data-op="up">앞으로</button><button data-op="down">뒤로</button><button data-op="flip">좌우 반전</button></div>
+<div class="r"><button data-op="fit">Fit</button><button data-op="fill">Fill</button><button data-op="mask">마스크 켬/끔</button><button data-op="del">삭제</button></div>
+</div>
+<h2>텍스트 (카드에서 더블클릭)</h2>
+<label>항목<select id="key"></select></label>
+<textarea id="text" rows="4"></textarea>
+<label>폰트<select id="font"><option value="tech">테크 디스플레이</option><option value="mono">모노스페이스</option><option value="kr">한글 고딕/바디</option></select></label>
+<div class="r">자간<input type="number" id="ls" min="-5" max="40">행간<input type="number" id="lh" step="0.1" min="0.8" max="3"></div>
+<div class="r"><select id="al"><option value="left">왼쪽 정렬</option><option value="center">가운데</option><option value="right">오른쪽</option></select><label><input type="checkbox" id="up"> 대문자</label></div>
+</aside>
+<textarea id="ed" rows="3"></textarea>
+<script>
+const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)];
+const cv=$('#cv'),cx=cv.getContext('2d'),M=40,IMG={};
+const F={tech:"'Chakra Petch','Noto Sans KR',sans-serif",mono:"'Share Tech Mono','Noto Sans KR',monospace",kr:"'Noto Sans KR',sans-serif"};
+const NAMES={no:'코드 / 번호',name:'이름',title:'칭호 / 소속',cls:'부류',erosion:'침식도',branch:'지부 코드',log:'요약 로그',note:'각주',serial:'일련번호',tag:'하단 태그 / 바코드',stampText:'도장 문구'};
+const DEF={lay:'v',accent:'#E11D2A',theme:'hybrid',glow:50,scan:25,noise:30,stamp:true,snap:false,layers:[],style:{},
+t:{no:'000.',name:'NONAME',title:'소속 미지정',cls:'미분류',erosion:'STAGE 0',branch:'SEL',log:'기록이 없습니다.\n더블클릭해 입력하세요.',note:'본 문서는 열람 권한이 필요합니다.',serial:'RH-0000-0000',tag:'RED HUNGER CONTROL BUREAU',stampText:'CLASSIFIED'}};
+const SAMPLES=[
+{no:'024.',name:'VESPER',title:'적식관리국 서울지부 · 현장 집행관',cls:'아페타',erosion:'STAGE 2',branch:'SEL',log:'21:40 제3구역 적식 반응 확인.\n대상의 침식 진행을 억제하고\n민간인 14명의 대피를 완료함.\n추적 임무는 계속된다.',note:'침식도 3단계 도달 시 즉시 격리 조치.',serial:'SEL-AP-0024-7731'},
+{no:'107.',name:'LUMEN',title:'적식관리국 상하이지부 · 분석관',cls:'노르마',erosion:'STAGE 1',branch:'SHA',log:'지부 관측망에서 이상 파형 감지.\n패턴 대조 결과 일치율 87%.\n현장팀에 경보를 전달함.',note:'관측 기록의 외부 반출을 금함.',serial:'SHA-NR-0107-2048'}];
+const clone=o=>JSON.parse(JSON.stringify(o));
+let S=clone(DEF),sel=null,key='name',zoom=0,boxes={},hist=[],hi=-1,drag=null,last={t:0},sample=0;
+Object.assign(S.t,SAMPLES[0]);
+
+const size=()=>S.lay=='v'?[900,1200]:[1600,900];
+const slots=()=>S.lay=='v'
+?{slot:[[70,190],[270,190],[330,260],[330,790],[270,860],[70,860]],thumb:[[650,930],[830,930],[830,1070],[650,1070]]}
+:{slot:[[470,190],[1140,190],[1190,240],[1190,690],[1140,740],[470,740],[420,690],[420,240]],thumb:[[1250,200],[1530,200],[1530,480],[1250,480]]};
+const bounds=p=>{const x=p.map(a=>a[0]),y=p.map(a=>a[1]);return{x:Math.min(...x),y:Math.min(...y),w:Math.max(...x)-Math.min(...x),h:Math.max(...y)-Math.min(...y)}};
+function path(c,p){c.beginPath();p.forEach((a,i)=>i?c.lineTo(...a):c.moveTo(...a));c.closePath()}
+function poly(c,p,fill,stroke,lw=2){path(c,p);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=lw;c.stroke()}}
+const rect=(c,x,y,w,h,f)=>{c.fillStyle=f;c.fillRect(x,y,w,h)};
+const glow=(c,fn)=>{c.save();c.shadowColor=S.accent;c.shadowBlur=S.glow/3;fn();c.restore()};
+const cross=(c,x,y,col)=>{rect(c,x-9,y-1,18,2,col);rect(c,x-1,y-9,2,18,col)};
+function barcode(c,x,y,w,h,col){let s=7;for(const ch of S.t.serial)s=(s*31+ch.charCodeAt(0))%9973;for(let p=0;p<w;){s=(s*73+41)%9973;const b=2+s%5;rect(c,x+p,y,Math.min(b,w-p),h,col);p+=b+2+s%3}}
+
+function text(c,k,x,y,size,o={}){
+ const st={font:'tech',ls:0,lh:1.5,al:'left',up:false,...o,...S.style[k]},w=o.w||300;
+ let str=S.t[k];if(st.up)str=str.toUpperCase();
+ c.save();c.translate(x,y);if(o.vert)c.rotate(Math.PI/2);
+ c.font=`${o.bold||700} ${size}px ${F[st.font]}`;c.fillStyle=o.col;c.textBaseline='top';c.textAlign=st.al;
+ if('letterSpacing'in c)c.letterSpacing=st.ls+'px';
+ let lines=[];
+ for(const par of str.split('\n')){let l='';for(const ch of par){if(o.wrap&&l&&c.measureText(l+ch).width>w){lines.push(l);l=ch}else l+=ch}lines.push(l)}
+ const ax=st.al=='center'?w/2:st.al=='right'?w:0;
+ lines.forEach((l,i)=>c.fillText(l,ax,i*size*st.lh,w));
+ c.restore();
+ const h=Math.max(1,lines.length)*size*st.lh;
+ boxes[k]=o.vert?{x:x-h,y,w:h,h:w,st}:{x,y,w,h,st};
+}
+
+function drawLayer(c,l){
+ const im=IMG[l.key];if(!im||!im.el.complete)return;
+ c.save();if(l.mask&&slots()[l.role]){path(c,slots()[l.role]);c.clip()}
+ c.translate(l.x+l.w/2,l.y+l.h/2);c.rotate(l.rot*Math.PI/180);if(l.flip)c.scale(-1,1);
+ c.drawImage(im.el,-l.w/2,-l.h/2,l.w,l.h);c.restore();
+}
+const mine=()=>S.layers.filter(l=>l.lay==S.lay);
+
+function render(c,alpha,ui){
+ const[W,H]=size(),A=S.accent,v=S.lay=='v';boxes={};
+ const th={hybrid:['#ececea','#17181b','#17181b','#eee'],dark:['#1b1d21','#090a0c','#ddd','#eee'],metal:['#b4bac1','#2a2e34','#15171b','#eef']}[S.theme];
+ const[base,panel,ink,light]=th;
+ c.clearRect(0,0,W+2*M,H+2*M);if(!alpha)rect(c,0,0,W+2*M,H+2*M,'#050506');
+ c.save();c.translate(M,M);
+ const card=v?[[260,0],[860,0],[900,40],[900,1040],[780,1200],[40,1200],[0,1160],[0,100],[200,60]]:[[50,0],[1050,0],[1100,40],[1600,40],[1600,840],[1540,900],[0,900],[0,50]];
+ let fill=base;if(S.theme=='metal'){fill=c.createLinearGradient(0,0,W,H);['#d5d9de','#8d949d','#c5cad0','#7c838c'].forEach((q,i)=>fill.addColorStop(i/3,q))}
+ poly(c,card,fill,'#777',3);
+ c.save();path(c,card);c.clip();
+ c.globalAlpha=.09;for(let i=0;i<W;i+=30)rect(c,i,0,1,H,ink);for(let i=0;i<H;i+=30)rect(c,0,i,W,1,ink);c.globalAlpha=1;
+ mine().filter(l=>l.role=='bg').forEach(l=>drawLayer(c,l));c.restore();
+ if(v){
+  poly(c,[[40,130],[660,130],[860,330],[860,860],[800,915],[40,915]],panel,'#888');
+  poly(c,[[230,130],[520,130],[490,170],[260,170]],A);
+  poly(c,[[450,940],[870,940],[870,1035],[765,1180],[370,1180],[450,1100]],A);
+ }else{
+  poly(c,[[30,110],[1200,110],[1250,160],[1570,160],[1570,780],[1520,830],[380,830],[330,780],[30,780]],panel,'#888',4);
+  poly(c,[[48,128],[360,128],[400,170],[400,762],[48,762]],null,'#666');
+  glow(c,()=>{poly(c,[[30,795],[310,795],[360,845],[900,845],[880,860],[350,860],[300,810],[30,810]],A);rect(c,1578,180,10,420,A)});
+  poly(c,[[1250,60],[1570,60],[1570,140],[1290,140]],A);
+ }
+ const sl=slots();
+ for(const r of['slot','thumb']){
+  poly(c,sl[r],'#34373d');const b=bounds(sl[r]);
+  if(!mine().some(l=>l.role==r)){c.fillStyle='#999';c.font='18px '+F.mono;c.textAlign='center';c.fillText(r=='slot'?'DROP PORTRAIT':'DROP THUMB',b.x+b.w/2,b.y+b.h/2)}
+  mine().filter(l=>l.role==r).forEach(l=>drawLayer(c,l));
+  poly(c,sl[r],null,light,3);
+ }
+ const emblem=(x,y,r)=>{const ring=(q,f,st,lw)=>{c.beginPath();c.arc(x,y,r*q,0,7);if(f){c.fillStyle=f;c.fill()}if(st){c.strokeStyle=st;c.lineWidth=lw;c.stroke()}};
+  ring(1.07,'#0c0d0f');glow(c,()=>ring(1,A));
+  const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'rgba(0,0,0,.45)');g.addColorStop(.55,'rgba(0,0,0,.55)');g.addColorStop(1,'rgba(0,0,0,.82)');ring(1,g);
+  for(const q of[.29,.39,.49,.59,.68,.775,.86,.945])ring(q,null,'rgba(255,255,255,.13)',Math.max(1,r*.01));
+  ring(1,null,'rgba(200,205,210,.3)',Math.max(1,r*.015));
+  ring(.19,'#e6e6e6');ring(.133,'#050507');
+  c.save();c.fillStyle='#f4f0ee';c.font=`400 ${r*.27}px 'Noto Serif TC','Noto Serif KR',serif`;c.textAlign='center';c.textBaseline='middle';if('letterSpacing'in c)c.letterSpacing='0px';c.fillText('赤餓',x,y-r*.53);c.restore()};
+ if(v){
+  text(c,'no',370,205,44,{col:light,w:200});
+  text(c,'name',485,300,96,{col:A,w:540,vert:true});
+  emblem(690,370,118);
+  text(c,'title',520,515,23,{col:light,w:315,wrap:1,font:'kr'});
+  text(c,'log',520,605,21,{col:light,w:310,wrap:1,font:'kr',bold:400,lh:1.6});
+  rect(c,520,860,300,16,A);
+  [['cls','부류',60],['erosion','침식도',240],['branch','지부',450]].forEach(([k,n,x])=>{c.fillStyle=ink;c.font='15px '+F.kr;c.textAlign='left';c.fillText(n,x,950);text(c,k,x,975,30,{col:ink,w:170})});
+  text(c,'note',60,1045,16,{col:ink,w:340,wrap:1,font:'kr',bold:400});
+  text(c,'serial',475,965,27,{col:'#fff',w:350,font:'mono'});
+  barcode(c,475,1015,300,70,'#111');
+  text(c,'tag',475,1100,17,{col:'#fff',w:290,font:'mono'});
+  text(c,'stampText',0,0,1,{col:'transparent',w:1});
+  [[65,155],[835,890],[30,1175],[870,40]].forEach(p=>cross(c,...p,'#888'));
+ }else{
+  text(c,'no',70,150,54,{col:A,w:300,font:'mono'});
+  text(c,'name',70,230,70,{col:light,w:310});
+  text(c,'title',70,335,22,{col:light,w:310,wrap:1,font:'kr'});
+  [['cls','부류'],['erosion','침식도'],['branch','지부']].forEach(([k,n],i)=>{const y=460+i*95;rect(c,70,y,6,62,A);c.fillStyle='#999';c.font='15px '+F.kr;c.textAlign='left';c.fillText(n,90,y+14);text(c,k,90,y+27,30,{col:light,w:270})});
+  text(c,'log',1250,515,20,{col:light,w:285,wrap:1,font:'kr',bold:400,lh:1.7});
+  text(c,'note',440,772,19,{col:light,w:740,font:'kr',bold:400});
+  text(c,'tag',60,45,30,{col:ink,w:760,font:'mono',ls:4});
+  text(c,'serial',1150,848,19,{col:ink,w:240,font:'mono'});
+  barcode(c,1400,845,150,35,ink);
+  emblem(970,58,48);
+  for(let i=0;i<8;i++){const x=1250+i%4*70,y=705+(i>>2)*40;c.strokeStyle='#666';c.strokeRect(x,y,62,34)}
+  [[440,165],[1170,765],[20,880],[1575,60]].forEach(p=>cross(c,...p,A));
+ }
+ if(S.stamp){c.save();c.translate(...(v?[690,775]:[1010,665]));c.rotate(-.18);c.globalAlpha=.85;c.strokeStyle=A;c.lineWidth=5;c.strokeRect(-150,-38,300,76);text(c,'stampText',-140,-23,38,{col:A,w:280,al:'center',lh:1.2});c.restore();
+  boxes.stampText.x=(v?690:1010)-140;boxes.stampText.y=(v?775:665)-23}
+ else delete boxes.stampText;
+ mine().filter(l=>l.role=='top').forEach(l=>drawLayer(c,l));
+ c.save();path(c,card);c.clip();
+ if(S.scan)for(let y=0;y<H;y+=5)rect(c,0,y,W,2,`rgba(0,0,0,${S.scan/600})`);
+ if(S.noise){c.globalAlpha=S.noise/300;c.fillStyle=c.createPattern(grain,'repeat');c.fillRect(0,0,W,H)}
+ c.restore();
+ if(ui){
+  if(S.snap){c.globalAlpha=.2;for(let i=0;i<=W;i+=20)rect(c,i,0,1,H,'#0cf');for(let i=0;i<=H;i+=20)rect(c,0,i,W,1,'#0cf');c.globalAlpha=1}
+  const l=cur();if(l){const h=handles(l);poly(c,h.slice(0,4),null,'#0cf');c.beginPath();c.moveTo((h[0][0]+h[1][0])/2,(h[0][1]+h[1][1])/2);c.lineTo(...h[4]);c.stroke();h.forEach(p=>rect(c,p[0]-9,p[1]-9,18,18,'#0cf'))}
+ }
+ c.restore();
+}
+const grain=document.createElement('canvas');grain.width=grain.height=128;
+{const g=grain.getContext('2d'),d=g.createImageData(128,128);for(let i=0;i<d.data.length;i+=4){d.data.fill(Math.random()*255,i,i+3);d.data[i+3]=255}g.putImageData(d,0,0)}
+
+const cur=()=>mine().find(l=>l.id==sel);
+const rot=(x,y,d)=>{const a=d*Math.PI/180;return[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)]};
+const world=(l,x,y)=>{const p=rot(x,y,l.rot);return[l.x+l.w/2+p[0],l.y+l.h/2+p[1]]};
+const local=(l,p)=>rot(p[0]-l.x-l.w/2,p[1]-l.y-l.h/2,-l.rot);
+const handles=l=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>world(l,a*l.w/2,b*l.h/2)).concat([world(l,0,-l.h/2-45)]);
+const snap=(n,g=20)=>S.snap?Math.round(n/g)*g:Math.round(n);
+const norm=a=>((a+180)%360+360)%360-180;
+
+function draw(){const[W,H]=size();if(cv.width!=W+2*M||cv.height!=H+2*M){cv.width=W+2*M;cv.height=H+2*M}
+ const m=$('main'),z=zoom||Math.min((m.clientWidth-24)/cv.width,(m.clientHeight-60)/cv.height);cv.style.width=cv.width*z+'px';render(cx,$('#alpha').checked,true)}
+function sync(){
+ for(const k of['accent','theme','glow','scan','noise'])$('#'+k).value=S[k];
+ $('#hex').value=S.accent;$('#stamp').checked=S.stamp;$('#snap').checked=S.snap;
+ document.body.style.setProperty('--a',S.accent);
+ $$('[data-lay]').forEach(b=>b.style.background=b.dataset.lay==S.lay?S.accent:'');
+ $('#layers').innerHTML='';mine().forEach((l,i)=>$('#layers').add(new Option(`${i+1}. ${l.label} (${l.role})`,l.id,false,l.id==sel)));
+ const l=cur();$('#lp').style.opacity=l?1:.35;
+ $$('[data-n]').forEach(e=>e.value=l?Math.round(l[e.dataset.n]):'');
+ draw();
+ const st=boxes[key]?.st||{font:'tech',ls:0,lh:1.5,al:'left',up:false,...S.style[key]};
+ $('#key').value=key;$('#text').value=S.t[key];$('#font').value=st.font;$('#ls').value=st.ls;$('#lh').value=st.lh;$('#al').value=st.al;$('#up').checked=st.up;
+}
+function commit(){const s=JSON.stringify(S);if(s!=hist[hi]){hist.splice(++hi,hist.length,s);if(hist.length>80){hist.shift();hi--}}sync()}
+function go(d){if(hist[hi+d]){hi+=d;S=JSON.parse(hist[hi]);sync()}}
+
+function place(l,mode){const r=slots()[l.role],b=r?bounds(r):{x:0,y:0,w:size()[0],h:size()[1]},im=IMG[l.key].el;
+ const s=(mode=='fill'?Math.max:Math.min)(b.w/im.width,b.h/im.height);
+ l.w=im.width*s;l.h=im.height*s;l.x=b.x+(b.w-l.w)/2;l.y=b.y+(b.h-l.h)/2;l.rot=0}
+const load=src=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=no;i.src=src});
+async function addFiles(files,role){
+ for(const f of files){if(!f.type.startsWith('image/'))continue;
+  try{const url=URL.createObjectURL(f),o=await load(url),s=Math.min(1,1600/Math.max(o.width,o.height)),t=document.createElement('canvas');
+   t.width=o.width*s;t.height=o.height*s;t.getContext('2d').drawImage(o,0,0,t.width,t.height);URL.revokeObjectURL(url);
+   const src=t.toDataURL(f.type=='image/jpeg'?'image/jpeg':'image/png',.92),k=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+   IMG[k]={src,el:await load(src)};
+   const l={id:k,key:k,lay:S.lay,role,label:f.name.slice(0,18),flip:false,mask:role=='slot'||role=='thumb'};
+   place(l,l.mask?'fill':'fit');if(!l.mask){l.x+=l.w*.25;l.y+=l.h*.25;l.w*=.5;l.h*=.5}
+   S.layers.push(l);sel=k;
+  }catch(e){alert(f.name+' 파일을 읽지 못했습니다. PNG나 JPG로 다시 시도하세요.')}
+ }commit()}
+
+const pos=e=>{const r=cv.getBoundingClientRect(),z=cv.width/r.width;return[(e.clientX-r.left)*z-M,(e.clientY-r.top)*z-M]};
+const inBox=(p,b)=>p[0]>=b.x&&p[0]<=b.x+b.w&&p[1]>=b.y&&p[1]<=b.y+b.h;
+function hit(p){const order={top:3,thumb:2,slot:1,bg:0};
+ return mine().sort((a,b)=>order[a.role]-order[b.role]).reverse().find(l=>{const q=local(l,p),s=slots()[l.role];if(Math.abs(q[0])>l.w/2||Math.abs(q[1])>l.h/2)return false;if(l.mask&&s){path(cx,s);const t=cx.getTransform();cx.resetTransform();const r=cx.isPointInPath(p[0],p[1]);cx.setTransform(t);return r}return true})}
+function edit(k,e){key=k;sync();const d=$('#ed');d.value=S.t[k];d.style.display='block';d.style.left=Math.min(e.clientX,innerWidth-230)+'px';d.style.top=Math.min(e.clientY,innerHeight-90)+'px';setTimeout(()=>d.focus())}
+$('#ed').onblur=e=>{e.target.style.display='none';commit()};
+$('#ed').oninput=e=>{S.t[key]=e.target.value;sync()};
+$('#ed').onkeydown=e=>{if(e.key=='Escape')e.target.blur()};
+cv.onpointerdown=e=>{
+ const p=pos(e),dbl=Date.now()-last.t<350&&Math.hypot(e.clientX-last.x,e.clientY-last.y)<20;last={t:Date.now(),x:e.clientX,y:e.clientY};
+ if(dbl){const k=Object.keys(boxes).reverse().find(k=>inBox(p,boxes[k]));if(k){e.preventDefault();drag=null;return edit(k,e)}}
+ const l=cur(),tol=22*cv.width/cv.getBoundingClientRect().width/2;
+ const i=l?handles(l).findIndex(h=>Math.hypot(h[0]-p[0],h[1]-p[1])<Math.max(14,tol)):-1;
+ if(i==4)drag={type:'rot'};
+ else if(i>=0){const sx=[-1,1,1,-1][i],sy=[-1,-1,1,1][i];drag={type:'size',sx,sy,a:world(l,-sx*l.w/2,-sy*l.h/2),ratio:l.w/l.h}}
+ else{const h=hit(p);sel=h?h.id:null;drag=h&&{type:'move',p,x:h.x,y:h.y};
+  const k=Object.keys(boxes).find(k=>inBox(p,boxes[k]));if(k)key=k;sync()}
+ cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{const l=cur();if(!drag||!l)return;const p=pos(e);
+ if(drag.type=='move'){l.x=snap(drag.x+p[0]-drag.p[0]);l.y=snap(drag.y+p[1]-drag.p[1])}
+ else if(drag.type=='rot')l.rot=norm(snap(Math.atan2(p[1]-l.y-l.h/2,p[0]-l.x-l.w/2)*180/Math.PI+90,15));
+ else{const{a,sx,sy,ratio}=drag,d=rot(p[0]-a[0],p[1]-a[1],-l.rot);let w=Math.max(20,snap(d[0]*sx)),h=Math.max(20,snap(d[1]*sy));
+  if(!e.shiftKey)h=w/ratio;const c=rot(sx*w/2,sy*h/2,l.rot);Object.assign(l,{w,h,x:a[0]+c[0]-w/2,y:a[1]+c[1]-h/2})}
+ sync()};
+cv.onpointerup=cv.onpointercancel=()=>{if(drag){drag=null;commit()}};
+$('main').ondragover=e=>e.preventDefault();
+$('main').ondrop=e=>{e.preventDefault();const p=pos(e),s=slots();const r=['thumb','slot'].find(k=>inBox(p,bounds(s[k])))||$('#role').value;addFiles([...e.dataTransfer.files],r)};
+
+$$('[data-lay]').forEach(b=>b.onclick=()=>{S.lay=b.dataset.lay;sel=null;zoom=0;commit()});
+$$('[data-ac]').forEach(b=>b.onclick=()=>{S.accent=b.dataset.ac;commit()});
+for(const k of['accent','theme','glow','scan','noise']){$('#'+k).oninput=e=>{S[k]=e.target.type=='range'?+e.target.value:e.target.value;sync()};$('#'+k).onchange=commit}
+$('#hex').onchange=e=>{if(/^#[0-9a-f]{6}$/i.test(e.target.value))S.accent=e.target.value;commit()};
+for(const k of['stamp','snap'])$('#'+k).onchange=e=>{S[k]=e.target.checked;commit()};
+$('#alpha').onchange=draw;
+Object.entries(NAMES).forEach(([k,n])=>$('#key').add(new Option(n,k)));
+$('#key').onchange=e=>{key=e.target.value;sync()};
+$('#text').oninput=e=>{S.t[key]=e.target.value;draw()};$('#text').onchange=commit;
+for(const[id,p]of[['font','font'],['ls','ls'],['lh','lh'],['al','al'],['up','up']])$('#'+id).onchange=e=>{const t=e.target,v=p=='up'?t.checked:t.type=='number'?+t.value:t.value;(S.style[key]??={})[p]=v;commit()};
+$('#add').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{addFiles([...e.target.files],$('#role').value).then(()=>e.target.value='')};
+$('#layers').onchange=e=>{sel=e.target.value;sync()};
+$$('[data-n]').forEach(i=>i.onchange=()=>{const l=cur(),k=i.dataset.n;let v=+i.value;if(!l)return;if(k=='w'||k=='h')v=Math.max(20,v);if(k=='rot')v=Math.max(-180,Math.min(180,v));l[k]=v;commit()});
+$$('[data-op]').forEach(b=>b.onclick=()=>{const l=cur(),op=b.dataset.op;if(!l)return;const a=S.layers,i=a.indexOf(l);
+ if(op=='del'){a.splice(i,1);sel=null}else if(op=='flip')l.flip=!l.flip;else if(op=='fit'||op=='fill')place(l,op);else if(op=='mask')l.mask=!l.mask;
+ else{const d=op=='up'?1:-1;for(let j=i+d;a[j];j+=d)if(a[j].lay==l.lay&&a[j].role==l.role){[a[i],a[j]]=[a[j],a[i]];break}}commit()});
+$('#undo').onclick=()=>go(-1);$('#redo').onclick=()=>go(1);
+onkeydown=e=>{if(/TEXTAREA|INPUT|SELECT/.test(e.target.tagName)&&!/checkbox|range/.test(e.target.type))return;const k=e.code;
+ if((e.ctrlKey||e.metaKey)&&(k=='KeyZ'||k=='KeyY')){e.preventDefault();go(k=='KeyY'||e.shiftKey?1:-1)}
+ else if(k=='Delete')$('[data-op=del]').click()};
+$('#sample').onclick=()=>{Object.assign(S.t,SAMPLES[sample++%2]);S.t.tag='RED HUNGER CONTROL BUREAU';commit()};
+$('#reset').onclick=()=>{S=clone(DEF);sel=null;commit()};
+const down=(blob,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$$('[data-png]').forEach(b=>b.onclick=()=>{const n=+b.dataset.png,[W,H]=size(),t=document.createElement('canvas');t.width=(W+2*M)*n;t.height=(H+2*M)*n;const c=t.getContext('2d');c.scale(n,n);
+ render(c,$('#alpha').checked,false);
+ // shadowBlur ignores transforms, so glow is slightly tighter at 2x
+ t.toBlob(x=>down(x,`namecard_${S.lay}_${n}x.png`));draw()});
+$('#save').onclick=()=>{const images={};S.layers.forEach(l=>images[l.key]=IMG[l.key].src);down(new Blob([JSON.stringify({app:'rh-card',state:S,images})],{type:'application/json'}),'namecard.json')};
+$('#open').onclick=()=>$('#json').click();
+$('#json').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(d.app!='rh-card')throw 0;
+  for(const[k,src]of Object.entries(d.images)){if(!src.startsWith('data:image/'))throw 0;IMG[k]={src,el:await load(src)}}
+  S={...clone(DEF),...d.state,t:{...DEF.t,...d.state.t}};sel=null;zoom=0;commit()}catch(x){alert('이 메이커에서 저장한 JSON 파일을 선택하세요.')}e.target.value=''};
+const nowZ=()=>cv.getBoundingClientRect().width/cv.width;
+$('#zi').onclick=()=>{zoom=Math.min(2,nowZ()*1.25);draw()};
+$('#zo').onclick=()=>{zoom=Math.max(.1,nowZ()/1.25);draw()};
+$('#fit').onclick=()=>{zoom=0;draw()};
+onresize=draw;
+commit();
+document.fonts.ready.then(draw);
+document.fonts.load("30px 'Noto Serif TC'",'赤餓').then(draw,draw);
+Promise.all(Object.values(F).map(f=>document.fonts.load('700 30px '+f,'가A'))).then(draw,draw);
+</script>
+</body>
+</html>
